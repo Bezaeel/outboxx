@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::outbox_message_entity::OutboxMessageEntity;
 
 /// Repository trait for outbox persistence
@@ -84,6 +86,29 @@ impl OutboxRepository for InMemoryOutboxRepository {
     fn enqueue_message(&self, message: OutboxMessageEntity) {
         let mut messages = self.messages.write().unwrap();
         messages.push(message);
+    }
+}
+
+/// Blanket implementation for Arc<T> where T: OutboxRepository
+impl<T: OutboxRepository> OutboxRepository for Arc<T> {
+    fn get_top_queued_messages(&self, count: usize) -> Vec<OutboxMessageEntity> {
+        (**self).get_top_queued_messages(count)
+    }
+
+    fn complete_published_messages(&self, messages: &[OutboxMessageEntity]) {
+        (**self).complete_published_messages(messages)
+    }
+
+    fn mark_as_poisoned(&self, messages: &[OutboxMessageEntity]) {
+        (**self).mark_as_poisoned(messages)
+    }
+
+    fn process_failed_messages(&self, messages: &[OutboxMessageEntity]) {
+        (**self).process_failed_messages(messages)
+    }
+
+    fn enqueue_message(&self, message: OutboxMessageEntity) {
+        (**self).enqueue_message(message)
     }
 }
 

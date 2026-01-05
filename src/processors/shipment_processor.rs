@@ -1,28 +1,33 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::core::BezResult;
 use crate::domain::outbox_message_entity::OutboxMessageEntity;
-use crate::processors::base_outbox_processor::DynOutboxProcessor;
+use crate::processors::base_outbox_processor::{BaseOutboxProcessor, IOutboxProcessor};
 
-/// Shipment model - the payload type this processor handles
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShipmentDispatched {
     pub id: i32,
     pub tracking_number: String,
 }
 
-/// Shipment processor - lean implementation like C# SalesAgentActivatedProcessor
 pub struct ShipmentDispatchedProcessor {
-    payload_type_name: String,
+    base: BaseOutboxProcessor<ShipmentDispatched>,
 }
 
 impl ShipmentDispatchedProcessor {
     pub fn new() -> Self {
         Self {
-            payload_type_name: std::any::type_name::<ShipmentDispatched>().to_string(),
+            base: BaseOutboxProcessor::new(),
         }
+    }
+
+    fn process_func(&self, message_id: Uuid, payload: ShipmentDispatched) -> BezResult<()> {
+        println!(
+            "Published ShipmentDispatched event: id={}, tracking={}, message_id={}",
+            payload.id, payload.tracking_number, message_id
+        );
+        BezResult::success(None)
     }
 }
 
@@ -32,39 +37,15 @@ impl Default for ShipmentDispatchedProcessor {
     }
 }
 
-impl DynOutboxProcessor for ShipmentDispatchedProcessor {
+impl IOutboxProcessor for ShipmentDispatchedProcessor {
     fn can_process(&self, message: &OutboxMessageEntity) -> bool {
-        message.payload_type == self.payload_type_name
+        self.base.can_process(message)
     }
 
-    fn process(&self, message: &OutboxMessageEntity) -> BezResult<()> {
-        let payload: ShipmentDispatched = match message.deserialize_payload() {
-            Ok(p) => p,
-            Err(e) => return BezResult::invalid_with_message(
-                format!("Unable to deserialize ShipmentDispatched: {}", e),
-                None,
-            ),
-        };
-
-        let base_properties = message.base_telemetry_properties();
-        self.process_internal(message.id, payload, base_properties)
-    }
-}
-
-impl ShipmentDispatchedProcessor {
-    /// The actual processing logic
-    fn process_internal(
-        &self,
-        message_id: Uuid,
-        payload: ShipmentDispatched,
-        _telemetry_properties: HashMap<String, String>,
-    ) -> BezResult<()> {
-        println!(
-            "Published ShipmentDispatched event: id={}, tracking={}, message_id={}",
-            payload.id, payload.tracking_number, message_id
-        );
-
-        BezResult::success(None)
+    fn process_async(&self, message: &OutboxMessageEntity) -> BezResult<()> {
+        self.base.process_async(message, |id, payload| {
+            self.process_func(id, payload)
+        })
     }
 }
 
@@ -93,7 +74,7 @@ mod tests {
         };
         let message = OutboxMessageEntity::enqueue(&shipment);
 
-        let result = processor.process(&message);
+        let result = processor.process_async(&message);
         assert!(result.is_success());
     }
 }

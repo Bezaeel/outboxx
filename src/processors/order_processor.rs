@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::processors::base_outbox_processor::DynOutboxProcessor;
 use crate::core::BezResult;
 use crate::domain::outbox_message_entity::OutboxMessageEntity;
+use crate::processors::base_outbox_processor::{BaseOutboxProcessor, IOutboxProcessor};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrderCreated {
@@ -13,14 +13,22 @@ pub struct OrderCreated {
 }
 
 pub struct OrderCreatedProcessor {
-    payload_type_name: String,
+    base: BaseOutboxProcessor<OrderCreated>,
 }
 
 impl OrderCreatedProcessor {
     pub fn new() -> Self {
         Self {
-            payload_type_name: std::any::type_name::<OrderCreated>().to_string(),
+            base: BaseOutboxProcessor::new(),
         }
+    }
+
+    fn process_func(&self, message_id: Uuid, payload: OrderCreated) -> BezResult<()> {
+        println!(
+            "Published OrderCreated event: id={}, name={}, message_id={}",
+            payload.id, payload.name, message_id
+        );
+        BezResult::success(None)
     }
 }
 
@@ -30,46 +38,15 @@ impl Default for OrderCreatedProcessor {
     }
 }
 
-impl DynOutboxProcessor for OrderCreatedProcessor {
+impl IOutboxProcessor for OrderCreatedProcessor {
     fn can_process(&self, message: &OutboxMessageEntity) -> bool {
-        message.payload_type == self.payload_type_name
+        self.base.can_process(message)
     }
 
-    fn process(&self, message: &OutboxMessageEntity) -> BezResult<()> {
-        // Deserialize payload (like C# JsonSerializer.Deserialize)
-        let payload: OrderCreated = match message.deserialize_payload() {
-            Ok(p) => p,
-            Err(e) => return BezResult::invalid_with_message(
-                format!("Unable to deserialize: {}", e),
-                None,
-            ),
-        };
-
-        // Process - this is the only method you really need to implement
-        self.process_internal(message.id, payload)
-    }
-}
-
-impl OrderCreatedProcessor {
-    /// The actual processing logic - equivalent to C# ProcessAsync override
-    fn process_internal(
-        &self,
-        message_id: Uuid,
-        payload: OrderCreated,
-    ) -> BezResult<()>  {
-        // Your processing logic here:
-        // - Publish to event bus
-        // - Call external APIs
-        // - Update audit logs
-        // etc.
-        println!("processing OrderCreated...");
-
-        println!(
-            "Published OrderCreated event: id={}, name={}, message_id={}",
-            payload.id, payload.name, message_id
-        );
-
-        BezResult::success(None)
+    fn process_async(&self, message: &OutboxMessageEntity) -> BezResult<()> {
+        self.base.process_async(message, |id, payload| {
+            self.process_func(id, payload)
+        })
     }
 }
 
@@ -100,7 +77,7 @@ mod tests {
         };
         let message = OutboxMessageEntity::enqueue(&order);
 
-        let result = processor.process(&message);
+        let result = processor.process_async(&message);
         assert!(result.is_success());
     }
 }

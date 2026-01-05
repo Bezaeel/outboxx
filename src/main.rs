@@ -1,56 +1,79 @@
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::watch;
+
 use outboxx::{
-    InMemoryOutboxRepository, OrderCreated, OrderCreatedProcessor, OutboxMessageEntity,
-    DynOutboxProcessor, OutboxRepository, ProcessTopQueuedMessagesCommandHandler,
+    IOutboxProcessor, InMemoryOutboxRepository, OrderCreated, OrderCreatedProcessor,
+    OutboxMessageEntity, OutboxRepository, OutboxWorkerConfig, OutboxWorkerService,
     ShipmentDispatched, ShipmentDispatchedProcessor,
 };
 
-fn main() {
-    println!("Outbox Processor - Rust Implementation");
-    println!("(Similar to C# Outbox pattern)");
-    println!("=======================================\n");
+#[tokio::main]
+async fn main() {
+    println!("Outbox Processor - Worker Service");
+    println!("==================================\n");
 
-    // Create repository (like C# IOutboxRepository)
-    let repository = InMemoryOutboxRepository::new();
+    // Create repository (wrap in Arc for shared ownership)
+    let repository = Arc::new(InMemoryOutboxRepository::new());
 
-    // Enqueue some test messages (simulating domain events)
-    enqueue_test_messages(&repository);
+    // Seed some test messages
+    seed_test_messages(&repository);
 
-    // Register processors (like C# DependencyInjection.AddOutbox())
-    let processors: Vec<Box<dyn DynOutboxProcessor>> = vec![
+    // Register processors
+    let processors: Vec<Box<dyn IOutboxProcessor>> = vec![
         Box::new(OrderCreatedProcessor::new()),
         Box::new(ShipmentDispatchedProcessor::new()),
     ];
 
-    // Create command handler (like C# ProcessTopQueuedMessagesCommandHandler)
-    let handler = ProcessTopQueuedMessagesCommandHandler::new(processors, &repository);
+    // Configure the worker
+    let config = OutboxWorkerConfig::new(
+        10,                            // batch_size
+        Duration::from_millis(500),    // poll_interval when messages found
+        Duration::from_secs(2),        // idle_interval when no messages
+    );
 
-    println!("Processing queued messages...\n");
+    // Create shutdown channel
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    // Process messages (like C# ProcessTopQueuedMessagesAsync)
-    let result = handler.process_top_queued_messages(10);
 
-    println!("\n=======================================");
-    println!("Processing complete!");
-    println!("Total processed: {}", result.processed_messages_count);
+    // Create and start the worker service
+    let worker = OutboxWorkerService::new(processors, repository, config);
+
+    // Handle Ctrl+C for graceful shutdown
+    let shutdown_tx_clone = shutdown_tx.clone();
+    tokio::spawn(async move {
+        tokio::signal::ctrl_c().await.expect("Failed to listen for Ctrl+C");
+        println!("\nCtrl+C received, initiating shutdown...");
+        let _ = shutdown_tx_clone.send(true);
+    });
+
+    // Run the worker (blocks until shutdown)
+    worker.run(shutdown_rx).await;
+
+    // Cleanup
+    println!("Application terminated.");
 }
 
-/// Simulates enqueuing domain events to the outbox
-fn enqueue_test_messages(repository: &impl OutboxRepository) {
+/// Seeds the repository with initial test messages
+fn seed_test_messages(repository: &impl OutboxRepository) {
+    println!("Seeding initial test messages...\n");
+    
     for i in 0..6 {
         if i % 2 == 0 {
-            let event = OrderCreated {
+            let model = OrderCreated {
                 id: i,
                 name: format!("Order-{}", i),
                 email: format!("customer{}@example.com", i),
             };
-            repository.enqueue_message(OutboxMessageEntity::enqueue(&event));
+            repository.enqueue_message(OutboxMessageEntity::enqueue(&model));
         } else {
-            let event = ShipmentDispatched {
+            let model = ShipmentDispatched {
                 id: i,
                 tracking_number: format!("TRK-{:06}", i * 1000),
             };
-            repository.enqueue_message(OutboxMessageEntity::enqueue(&event));
+            repository.enqueue_message(OutboxMessageEntity::enqueue(&model));
         }
     }
-    println!("Enqueued 6 test messages to outbox\n");
+    
+    println!("Seeded 6 initial messages\n");
 }

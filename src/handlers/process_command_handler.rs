@@ -1,6 +1,6 @@
 use crate::domain::outbox_message_entity::OutboxMessageEntity;
 use crate::outbox_repository::OutboxRepository;
-use crate::processors::base_outbox_processor::DynOutboxProcessor;
+use crate::processors::base_outbox_processor::IOutboxProcessor;
 
 /// Result of processing outbox messages
 #[derive(Debug)]
@@ -16,21 +16,21 @@ impl OutboxProcessingResult {
     }
 }
 
-
 /// Command handler for processing top queued messages
 pub struct ProcessTopQueuedMessagesCommandHandler<'a, R: OutboxRepository> {
-    processors: Vec<Box<dyn DynOutboxProcessor>>,
+    processors: Vec<&'a dyn IOutboxProcessor>,
     repository: &'a R,
 }
 
 impl<'a, R: OutboxRepository> ProcessTopQueuedMessagesCommandHandler<'a, R> {
-    pub fn new(processors: Vec<Box<dyn DynOutboxProcessor>>, repository: &'a R) -> Self {
+    pub fn new(processors: Vec<&'a dyn IOutboxProcessor>, repository: &'a R) -> Self {
         Self {
             processors,
             repository,
         }
     }
 
+    /// Executes the outbox processing
     pub fn process_top_queued_messages(&self, count: usize) -> OutboxProcessingResult {
         let mut successful_messages: Vec<OutboxMessageEntity> = Vec::new();
         let mut failed_messages: Vec<OutboxMessageEntity> = Vec::new();
@@ -44,14 +44,14 @@ impl<'a, R: OutboxRepository> ProcessTopQueuedMessagesCommandHandler<'a, R> {
         }
 
         for outbox_message in queued_entries {
-            let processor = self.get_processor_for_message(&outbox_message);
+            let processor = self.get_processor(&outbox_message);
 
             match processor {
                 None => {
                     poisoned_messages.push(outbox_message);
                 }
                 Some(p) => {
-                    let result = p.process(&outbox_message);
+                    let result = p.process_async(&outbox_message);
                     if result.is_success() {
                         successful_messages.push(outbox_message);
                     } else if result.is_validation_error() {
@@ -90,10 +90,11 @@ impl<'a, R: OutboxRepository> ProcessTopQueuedMessagesCommandHandler<'a, R> {
         OutboxProcessingResult::new(processed_messages_count)
     }
 
-    fn get_processor_for_message(&self, message: &OutboxMessageEntity) -> Option<&dyn DynOutboxProcessor> {
+    /// Gets the appropriate processor for a message
+    fn get_processor(&self, message: &OutboxMessageEntity) -> Option<&dyn IOutboxProcessor> {
         for processor in &self.processors {
             if processor.can_process(message) {
-                return Some(processor.as_ref());
+                return Some(*processor);
             }
         }
 
