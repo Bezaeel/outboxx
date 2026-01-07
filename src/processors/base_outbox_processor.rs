@@ -43,7 +43,6 @@ impl<T: 'static> BaseOutboxProcessor<T> {
         T: DeserializeOwned,
         F: FnOnce(Uuid, T) -> BezResult<()>,
     {
-        println!("started processing {} message.", message.payload_type);
         let payload: T = match serde_json::from_str(&message.payload) {
             Ok(p) => p,
             Err(e) => {
@@ -55,9 +54,6 @@ impl<T: 'static> BaseOutboxProcessor<T> {
             }
         };
 
-        let result = process_func(message.id, payload);
-
-        println!("completed processing {} message.", message.payload_type);
-        result
+        process_func(message.id, payload)
     }
 }

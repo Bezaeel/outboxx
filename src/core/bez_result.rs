@@ -74,12 +74,21 @@ impl<T: Serialize> BezResult<T> {
         }
     }
 
-    pub fn error(errors: Vec<String>, message: Option<String>) -> Self {
+    pub fn error(errors: Option<Vec<String>>) -> Self {
+        Self {
+            status: ResultStatus::Error,
+            message: None,
+            value: None,
+            errors: errors.unwrap(),
+        }
+    }
+
+    pub fn error_with_message(errors: Option<Vec<String>>, message: Option<String>) -> Self {
         Self {
             status: ResultStatus::Error,
             message,
             value: None,
-            errors,
+            errors: errors.unwrap(),
         }
     }
 

@@ -18,6 +18,12 @@ pub trait OutboxRepository: Send + Sync {
 
     /// Enqueues a new message to the outbox
     fn enqueue_message(&self, message: OutboxMessageEntity);
+    
+    fn enqueue_many(&self, messages: Vec<OutboxMessageEntity>) {
+        for message in messages {
+            self.enqueue_message(message);
+        }
+    }
 }
 
 /// In-memory implementation for testing/demo purposes

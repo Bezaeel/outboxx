@@ -74,6 +74,25 @@ fn seed_test_messages(repository: &impl OutboxRepository) {
             repository.enqueue_message(OutboxMessageEntity::enqueue(&model));
         }
     }
+
+    // poisoned message
+    let poisoned_message = OrderCreated {
+        id: 7,
+        name: "Order-7".to_string(),
+        email: "".to_string(),
+    };
+
+    let failed_message = ShipmentDispatched {
+        id: 8,
+        tracking_number: "".to_string(),
+    };
     
-    println!("Seeded 6 initial messages\n");
+    repository.enqueue_many(vec![
+        OutboxMessageEntity::enqueue(&poisoned_message),
+        OutboxMessageEntity::enqueue(&failed_message),
+    ]);
+
+
+    
+    println!("Seeded 8 initial messages\n");
 }

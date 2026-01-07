@@ -58,8 +58,8 @@ impl<'a, R: OutboxRepository> ProcessTopQueuedMessagesCommandHandler<'a, R> {
                         poisoned_messages.push(outbox_message);
                     } else {
                         eprintln!(
-                            "Error processing message {}: {:?}",
-                            outbox_message.id, result.message
+                            "Error processing message {}::{} : {:?}",
+                            outbox_message.id, outbox_message.payload_type.rsplit("::").next().unwrap(), result.message,
                         );
                         failed_messages.push(outbox_message);
                     }

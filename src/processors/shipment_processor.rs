@@ -23,6 +23,10 @@ impl ShipmentDispatchedProcessor {
     }
 
     fn process_func(&self, message_id: Uuid, payload: ShipmentDispatched) -> BezResult<()> {
+        // fail messages, this can be retried.
+        if payload.tracking_number.is_empty() {
+            return BezResult::error(Some(vec!["tracking_number is required".to_string()]));
+        }
         println!(
             "Published ShipmentDispatched event: id={}, tracking={}, message_id={}",
             payload.id, payload.tracking_number, message_id

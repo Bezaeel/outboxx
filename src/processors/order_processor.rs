@@ -4,6 +4,7 @@ use uuid::Uuid;
 use crate::core::BezResult;
 use crate::domain::outbox_message_entity::OutboxMessageEntity;
 use crate::processors::base_outbox_processor::{BaseOutboxProcessor, IOutboxProcessor};
+use crate::ValidationError;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrderCreated {
@@ -24,6 +25,11 @@ impl OrderCreatedProcessor {
     }
 
     fn process_func(&self, message_id: Uuid, payload: OrderCreated) -> BezResult<()> {
+        // poison messages when validations fail, cannot be retried
+        if payload.email.is_empty() {
+            return BezResult::invalid(Some(ValidationError { errors: vec!["email is required".to_string()] }));
+        }
+        
         println!(
             "Published OrderCreated event: id={}, name={}, message_id={}",
             payload.id, payload.name, message_id
@@ -79,5 +85,18 @@ mod tests {
 
         let result = processor.process_async(&message);
         assert!(result.is_success());
+    }
+
+    #[test]
+    fn test_order_processor_process_invalid_email() {
+        let processor = OrderCreatedProcessor::new();
+        let order = OrderCreated {
+            id: 1,
+            name: "Test Order".to_string(),
+            email: "".to_string(),
+        };
+
+        let result = processor.process_async(&OutboxMessageEntity::enqueue(&order));
+        assert!(result.is_error());
     }
 }
